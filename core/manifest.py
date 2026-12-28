@@ -33,6 +33,8 @@ BOTS = {
             "ops/reconcile_entities.py",
             "ops/validate_library.py",
             "ops/build_library_bundle.py",
+            "ops/auth_metrics.py",
+            "ops/metrics_snapshot.py",
             "templates/prompts/guide_generate.j2",
             "templates/prompts/monthly_digest_system.j2",
             "templates/prompts/transcript_summary.j2",

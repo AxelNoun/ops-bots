@@ -116,6 +116,23 @@ YOUTUBE_TOKEN_FILE: str = str(SECRETS_DIR / "token_youtube.json")
 YOUTUBE_PRIVACY_STATUS: str = str(get_conf("social_publishing.youtube_privacy_status", "public"))
 YOUTUBE_CATEGORY_ID: str = str(get_conf("social_publishing.youtube_category_id", "28"))
 
+METRICS_READONLY_SCOPES: list[str] = [
+    "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/analytics.readonly",
+]
+METRICS_WRITE_SCOPES: list[str] = [
+    "https://www.googleapis.com/auth/webmasters",
+    "https://www.googleapis.com/auth/analytics.edit",
+]
+METRICS_TOKEN_FILE: str = str(SECRETS_DIR / "token_metrics.json")
+METRICS_WRITE_TOKEN_FILE: str = str(SECRETS_DIR / "token_metrics_write.json")
+METRICS_SERVICE_ACCOUNT_FILE: str = str(SECRETS_DIR / "service_account_metrics.json")
+GSC_SITE_URL: str = str(get_conf("analytics.gsc_site_url", "https://open-neuromorphic.org/"))
+GA4_MEASUREMENT_ID: str = str(get_conf("analytics.ga4_measurement_id", "G-WLX91Y92H4"))
+GA4_PROPERTY_ID: str = str(get_conf("analytics.ga4_property_id", ""))
+ANALYTICS_DEFAULT_LOOKBACK_DAYS: int = int(get_conf("analytics.default_lookback_days", 28))
+ANALYTICS_HUB_PATH_PREFIX: str = str(get_conf("analytics.hub_path_prefix", "/neuromorphic-computing/"))
+
 FATHOM_BASE_URL: str = "https://api.fathom.ai/external/v1"
 FATHOM_EXCLUDED_RECORDING_IDS: list[str] = []
 FIREFLIES_API_URL: str = "https://api.fireflies.ai/graphql"
@@ -148,6 +165,7 @@ SOCIAL_VIDEOS_DIR: str = os.path.join(ARTIFACTS_DIR, "social_videos")
 META_DIR: str = os.path.join(LIBRARY_BASE_DIR, "meta")
 CACHE_DIR: str = os.path.join(LIBRARY_BASE_DIR, "cache")
 STATE_DIR: str = os.path.join(LIBRARY_BASE_DIR, "state")
+METRICS_STATE_DIR: str = os.path.join(STATE_DIR, "metrics")
 
 FINAL_OUTPUT_DIR: str = os.path.join(LIBRARY_BASE_DIR, "google_docs")
 
