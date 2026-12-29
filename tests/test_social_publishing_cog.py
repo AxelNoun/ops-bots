@@ -296,3 +296,99 @@ def test_preview_weekly_video_offline_db_latest_and_sample_fallback(tmp_path, mo
     _seed_edition(tmp_path, "2026-12-15")
     latest = find_latest_edition_export()
     assert latest is not None and latest[0] == "2026-12-15"
+
+
+def _seed_two_platforms(tmp_path, monkeypatch, linkedin_status="pending_approval"):
+    monkeypatch.setattr(config, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(config, "SOCIAL_VIDEOS_DIR", str(tmp_path / "artifacts" / "social_videos"))
+    ed = _seed_edition(tmp_path, "2026-12-15")
+    mp4 = tmp_path / "v.mp4"
+    mp4.write_bytes(b"MP4DATA")
+    ed.platforms = {
+        "linkedin": PlatformPublishState(
+            status=linkedin_status, rendered_mp4_path=str(mp4), caption_text="a",
+            external_post_url="https://example.org/post/1" if linkedin_status == "published" else None,
+        ),
+        "youtube": PlatformPublishState(status="pending_approval", rendered_mp4_path=str(mp4), caption_text="b"),
+    }
+    social_editions_store.put(ed.edition_id, ed)
+
+
+def test_slow_publish_does_not_overwrite_other_platform(tmp_path, monkeypatch):
+    _seed_two_platforms(tmp_path, monkeypatch)
+
+    async def scenario():
+        youtube_started = asyncio.Event()
+        linkedin_done = asyncio.Event()
+
+        async def slow_youtube(**kw):
+            youtube_started.set()
+            await linkedin_done.wait()
+            return "yt1", "https://example.org/yt1"
+
+        def approve(platform):
+            return SocialReviewButton(
+                "approve", "2026-12-15", platform, "ok", discord.ButtonStyle.success
+            ).callback(_make_interaction())
+
+        with patch("cogs.social_publishing.publish_youtube_short", side_effect=slow_youtube), \
+             patch("cogs.social_publishing.publish_linkedin_video",
+                   AsyncMock(return_value=("urn:v", "urn:s", "https://example.org/li1"))), \
+             patch("cogs.social_publishing._is_api_publish_ready", return_value=True), \
+             patch("cogs.social_publishing.post_youtube_comment", AsyncMock(return_value=(True, "ok"))), \
+             patch("cogs.social_publishing.resolve_text_channel", return_value=None):
+            youtube_task = asyncio.create_task(approve("youtube"))
+            await youtube_started.wait()
+            await approve("linkedin")
+            linkedin_done.set()
+            await youtube_task
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
+
+    saved = social_editions_store.get("2026-12-15")
+    assert saved.platforms["linkedin"].status == "published"
+    assert saved.platforms["linkedin"].external_post_url == "https://example.org/li1"
+    assert saved.platforms["youtube"].status == "published"
+    assert saved.overall_status == "published"
+
+
+def test_render_and_post_review_skip_published_platform(tmp_path, monkeypatch):
+    _seed_two_platforms(tmp_path, monkeypatch, linkedin_status="published")
+    chan = MagicMock(id=555)
+    cog = SocialPublishingCog(MagicMock())
+
+    with patch("cogs.social_publishing.resolve_text_channel", return_value=chan), \
+         patch("cogs.social_publishing.render_video_edition_async", AsyncMock()) as render, \
+         patch("cogs.social_publishing.post_review_card", AsyncMock()) as post_card:
+        asyncio.run(SocialPublishingCog.social_render.callback(cog, _make_interaction(), "2026-12-15", "linkedin"))
+        asyncio.run(SocialPublishingCog.social_post_review.callback(cog, _make_interaction(), "2026-12-15", "linkedin"))
+
+    render.assert_not_awaited()
+    post_card.assert_not_awaited()
+    saved = social_editions_store.get("2026-12-15").platforms["linkedin"]
+    assert saved.status == "published"
+    assert saved.external_post_url == "https://example.org/post/1"
+
+
+def test_publish_keeps_edition_recreated_during_upload(tmp_path, monkeypatch):
+    _seed_two_platforms(tmp_path, monkeypatch)
+
+    async def upload_while_edition_is_recreated(**kw):
+        recreated = social_editions_store.get("2026-12-15")
+        recreated.featured_arxiv_ids = ["2612.99999"]
+        recreated.platforms = {p: PlatformPublishState() for p in recreated.platforms}
+        social_editions_store.put("2026-12-15", recreated)
+        return "yt1", "https://example.org/yt1"
+
+    with patch("cogs.social_publishing.publish_youtube_short", side_effect=upload_while_edition_is_recreated), \
+         patch("cogs.social_publishing._is_api_publish_ready", return_value=True), \
+         patch("cogs.social_publishing.post_youtube_comment", AsyncMock(return_value=(True, "ok"))), \
+         patch("cogs.social_publishing.resolve_text_channel", return_value=None):
+        asyncio.run(SocialReviewButton(
+            "approve", "2026-12-15", "youtube", "ok", discord.ButtonStyle.success
+        ).callback(_make_interaction()))
+
+    saved = social_editions_store.get("2026-12-15")
+    assert saved.featured_arxiv_ids == ["2612.99999"]
+    assert saved.platforms["youtube"].status == "published"
+    assert saved.platforms["linkedin"].status == "pending_render"
