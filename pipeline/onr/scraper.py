@@ -27,7 +27,10 @@ async def fetch_and_filter_new_papers(
         arxiv_id = raw["arxiv_id"]
 
         paper = await onr_papers_store.get_async(arxiv_id)
-        if paper:
+        # A cached "unknown" license can come from an older transient scrape failure:
+        # re-check it on explicit lookups (id_list) instead of rejecting the paper forever.
+        recheck_unknown = bool(id_list) and paper is not None and paper.license == "unknown"
+        if paper and not recheck_unknown:
             if skip_cached and not id_list:
                 continue
 
@@ -38,6 +41,12 @@ async def fetch_and_filter_new_papers(
 
         logger.info(f"Scraping license metadata for arXiv ID: {arxiv_id}...")
         license_uri = await scrape_paper_license(arxiv_id)
+        if license_uri is None:
+            # scrape_paper_license returns None on network errors and non-200 responses
+            # (e.g. arXiv rate limiting). Do not cache that as "unknown": retry next run.
+            logger.warning(f"License lookup failed for {arxiv_id}; will retry on the next run.")
+            await asyncio.sleep(1)
+            continue
         is_open = verify_open_license(license_uri)
 
         paper = ArxivPaper(
