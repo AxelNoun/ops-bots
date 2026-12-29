@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Callable, Awaitable
 import config
-from models.library import TIER_RANKS
+from models.library import TIER_RANKS, max_tier_rank
 from models.meta import atomic_write_text
 from context_engine.library_index import ContextLibrary
 from context_engine.sources.github_source import fetch_github_content
@@ -100,7 +100,7 @@ def _compute_age_and_sla(created_at: str | None, now_utc: datetime) -> tuple[int
 
 
 async def _build_active_governance_map(max_tier: str = "ec") -> str:
-    max_rank = TIER_RANKS.get(max_tier, TIER_RANKS["ec"])
+    max_rank = max_tier_rank(max_tier)
     targets: list[tuple[str, str]] = []
     if config.GITHUB_REPOS:
         for r in config.GITHUB_REPOS:
@@ -161,7 +161,7 @@ async def _build_active_governance_map(max_tier: str = "ec") -> str:
 
 
 def _build_agenda_briefing_xml(lib: ContextLibrary, max_tier: str) -> str:
-    max_rank = TIER_RANKS.get(max_tier, TIER_RANKS["ec"])
+    max_rank = max_tier_rank(max_tier)
     allowed = [
         e for e in lib.entries.values()
         if not e.excluded and TIER_RANKS.get(e.audience_tier, TIER_RANKS["ec"]) <= max_rank

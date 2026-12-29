@@ -4,7 +4,7 @@ import logging
 import tempfile
 import threading
 from contextlib import contextmanager
-from models.library import LibraryEntry, TIER_RANKS
+from models.library import LibraryEntry, TIER_RANKS, max_tier_rank
 import config
 
 logger = logging.getLogger(__name__)
@@ -129,8 +129,8 @@ class ContextLibrary:
             results = [e for e in results if e.source_type == source_type]
         if since:
             results = [e for e in results if e.date >= since]
-        if max_tier:
-            max_rank = TIER_RANKS.get(max_tier, TIER_RANKS["ec"])
+        if max_tier is not None:
+            max_rank = max_tier_rank(max_tier)
             results = [
                 e for e in results
                 if TIER_RANKS.get(e.audience_tier, TIER_RANKS["ec"]) <= max_rank

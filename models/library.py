@@ -60,6 +60,14 @@ def normalize_audience_tier(raw: str) -> str:
     return TIER_ALIASES.get(cleaned, cleaned)
 
 
+def max_tier_rank(max_tier: str) -> int:
+    """Rank of a requested audience ceiling. Unknown values raise instead of widening access to EC."""
+    key = normalize_audience_tier(max_tier)
+    if not isinstance(key, str) or key not in TIER_RANKS:
+        raise ValueError(f"Unknown audience tier: {max_tier!r}")
+    return TIER_RANKS[key]
+
+
 def tier_display_label(tier: str) -> str:
     cleaned = (tier or "").strip().lower()
     return TIER_DISPLAY_LABELS.get(cleaned, tier)
