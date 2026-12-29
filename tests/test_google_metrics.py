@@ -138,6 +138,12 @@ def test_ga4_data_report_and_v1alpha_funnel():
     assert funnel["steps"][1]["activeUsers"] == 90
     assert funnel["steps"][1]["funnelStepCompletionRate"] == 0.45
 
+    assert "software_discovery" in ONM_FUNNEL_PRESETS
+    sw_steps = ONM_FUNNEL_PRESETS["software_discovery"]["steps"]
+    assert len(sw_steps) == 3
+    assert "hacking-hours" in json.dumps(sw_steps[1])
+    assert "ecosystem_outbound_click" in json.dumps(sw_steps[2])
+
 
 def test_ga4_admin_property_discovery_and_gated_workflow_apply():
     created_posts: list[tuple[str, dict[str, Any]]] = []

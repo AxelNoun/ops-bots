@@ -245,6 +245,8 @@ def classify_page_section(page_path: str) -> str:
         return "homepage"
     if p.startswith("/neuromorphic-computing/hardware"):
         return "hardware_guides"
+    if p.startswith("/neuromorphic-computing/software/hacking-hours"):
+        return "workshops_and_talks"
     if p.startswith("/neuromorphic-computing/software"):
         return "software_guides"
     if p.startswith("/neuromorphic-computing/research"):
@@ -269,6 +271,8 @@ def classify_issue_surface(page_path: str) -> str:
     p = str(page_path or "").strip().lower()
     if p.startswith("/getting-involved/solving-neuromorphic-computings-key-challenges"):
         return "mission_board_page"
+    if p.startswith("/neuromorphic-computing/software/hacking-hours"):
+        return "other"
     if p.startswith("/neuromorphic-computing/software/"):
         return "software_mission_board_promo"
     if p in ("", "/"):
@@ -889,6 +893,59 @@ def _build_onm_funnel_presets() -> dict[str, dict[str, Any]]:
                                 _page_path_filter("EXACT", "/neuromorphic-computing/"),
                                 _page_path_filter("BEGINS_WITH", "/neuromorphic-computing/hardware"),
                                 _page_path_filter("BEGINS_WITH", "/neuromorphic-computing/software"),
+                            ]
+                        }
+                    },
+                },
+            ],
+        },
+        "software_discovery": {
+            "description": "Software Index or Category -> Software Tool Detail (excl. Hacking Hours) -> Outbound click or Community/Hub",
+            "isOpenFunnel": False,
+            "steps": [
+                {
+                    "name": "Viewed Software Index or Category",
+                    "filterExpression": {
+                        "orGroup": {
+                            "expressions": [
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/snn-frameworks/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/data-tools/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/simulators/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/compilers/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/benchmarks/"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/software/fpga-implementations/"),
+                            ]
+                        }
+                    },
+                },
+                {
+                    "name": "Viewed Software Tool Detail",
+                    "filterExpression": {
+                        "andGroup": {
+                            "expressions": [
+                                _page_path_filter("BEGINS_WITH", "/neuromorphic-computing/software/"),
+                                {"notExpression": _page_path_filter("CONTAINS", "/hacking-hours")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/snn-frameworks/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/data-tools/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/simulators/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/compilers/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/benchmarks/")},
+                                {"notExpression": _page_path_filter("EXACT", "/neuromorphic-computing/software/fpga-implementations/")},
+                            ]
+                        }
+                    },
+                },
+                {
+                    "name": "Outbound Click or Hub / Community",
+                    "filterExpression": {
+                        "orGroup": {
+                            "expressions": [
+                                {"funnelEventFilter": {"eventName": "click"}},
+                                {"funnelEventFilter": {"eventName": "ecosystem_outbound_click"}},
+                                _page_path_filter("BEGINS_WITH", "/getting-involved"),
+                                _page_path_filter("EXACT", "/neuromorphic-computing/"),
                             ]
                         }
                     },

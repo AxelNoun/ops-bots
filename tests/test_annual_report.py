@@ -118,11 +118,15 @@ def test_classifiers():
 
     assert classify_page_section("/neuromorphic-computing/hardware/loihi-2-intel/") == "hardware_guides"
     assert classify_page_section("/neuromorphic-computing/software/snn-frameworks/snntorch/") == "software_guides"
+    assert classify_page_section("/neuromorphic-computing/software/hacking-hours/kade-heckel-jax-pallas-optimization/") == "workshops_and_talks"
+    assert classify_page_section("/neuromorphic-computing/software/hacking-hours/") == "workshops_and_talks"
+    assert classify_page_section("/neuromorphic-computing/hacking-hours/") == "workshops_and_talks"
     assert classify_page_section("/getting-involved/solving-neuromorphic-computings-key-challenges/") == "mission_board"
     assert classify_page_section("/neuromorphic-computing/") == "hub"
 
     assert classify_issue_surface("/getting-involved/solving-neuromorphic-computings-key-challenges/") == "mission_board_page"
     assert classify_issue_surface("/neuromorphic-computing/software/snn-frameworks/snntorch/") == "software_mission_board_promo"
+    assert classify_issue_surface("/neuromorphic-computing/software/hacking-hours/test-session/") == "other"
     assert classify_issue_surface("/") == "homepage_live_widget"
 
 
