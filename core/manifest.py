@@ -35,6 +35,7 @@ BOTS = {
             "ops/build_library_bundle.py",
             "ops/auth_metrics.py",
             "ops/metrics_snapshot.py",
+            "ops/annual_report.py",
             "templates/prompts/guide_generate.j2",
             "templates/prompts/monthly_digest_system.j2",
             "templates/prompts/transcript_summary.j2",

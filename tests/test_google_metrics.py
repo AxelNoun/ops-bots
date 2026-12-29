@@ -206,8 +206,54 @@ def test_ga4_admin_property_discovery_and_gated_workflow_apply():
     assert applied["dry_run"] is False
     assert set(applied["created"]["event_create_rules"]) == {"github_onm_click", "hub_neuromorphic_view"}
     assert set(applied["created"]["key_events"]) == {"discord_invite_click", "github_onm_click"}
-    assert set(applied["created"]["custom_dimensions"]) == {"search_category", "zero_results"}
-    assert len(created_posts) == 6
+    assert set(applied["created"]["custom_dimensions"]) == {
+        "search_category",
+        "zero_results",
+        "surface",
+        "project_slug",
+        "video_id",
+    }
+    assert len(created_posts) == 9
+
+
+def test_query_surface_and_video_events():
+    def handler(method, url, body):
+        assert method == "POST"
+        dim = (body.get("dimensions") or [{}])[0].get("name")
+        if dim == "customEvent:surface":
+            return FakeResponse(200, {
+                "dimensionHeaders": [{"name": "customEvent:surface"}],
+                "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}],
+                "rows": [
+                    {"dimensionValues": [{"value": "mission_board"}], "metricValues": [{"value": "42"}, {"value": "31"}]},
+                    {"dimensionValues": [{"value": "(not set)"}], "metricValues": [{"value": "3"}, {"value": "2"}]},
+                ],
+            })
+        if dim == "customEvent:project_slug":
+            return FakeResponse(200, {
+                "dimensionHeaders": [{"name": "customEvent:project_slug"}, {"name": "customEvent:surface"}],
+                "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}],
+                "rows": [
+                    {"dimensionValues": [{"value": "snntorch"}, {"value": "software_at_a_glance"}], "metricValues": [{"value": "19"}, {"value": "15"}]},
+                ],
+            })
+        if dim == "customEvent:video_id":
+            return FakeResponse(200, {
+                "dimensionHeaders": [{"name": "customEvent:video_id"}],
+                "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}],
+                "rows": [
+                    {"dimensionValues": [{"value": "dQw4w9WgXcQ"}], "metricValues": [{"value": "12"}, {"value": "10"}]},
+                ],
+            })
+        return FakeResponse(200, {"rows": []})
+
+    ga4 = GA4DataClient(FakeSession(handler))
+    res = ga4.query_surface_and_video_events("123", days=28)
+    assert res["ecosystem_surface_clicks"] == [{"surface": "mission_board", "clicks": 42, "users": 31}]
+    assert res["ecosystem_project_clicks"] == [
+        {"project_slug": "snntorch", "surface": "software_at_a_glance", "clicks": 19, "users": 15}
+    ]
+    assert res["video_starts"] == [{"video_id": "dQw4w9WgXcQ", "starts": 12, "users": 10}]
 
 
 def test_service_disabled_hint_is_actionable():

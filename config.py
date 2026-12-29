@@ -107,10 +107,12 @@ CALENDAR_SCOPES: list[str] = ["https://www.googleapis.com/auth/calendar.events"]
 CALENDAR_TOKEN_FILE: str = str(SECRETS_DIR / "token_calendar.json")
 CALENDAR_ID: str = get_conf("google.calendar_id", "primary")
 
+YOUTUBE_ANALYTICS_SCOPE: str = "https://www.googleapis.com/auth/yt-analytics.readonly"
 YOUTUBE_SCOPES: list[str] = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
     "https://www.googleapis.com/auth/youtube.force-ssl",
+    YOUTUBE_ANALYTICS_SCOPE,
 ]
 YOUTUBE_TOKEN_FILE: str = str(SECRETS_DIR / "token_youtube.json")
 YOUTUBE_PRIVACY_STATUS: str = str(get_conf("social_publishing.youtube_privacy_status", "public"))
@@ -166,6 +168,8 @@ META_DIR: str = os.path.join(LIBRARY_BASE_DIR, "meta")
 CACHE_DIR: str = os.path.join(LIBRARY_BASE_DIR, "cache")
 STATE_DIR: str = os.path.join(LIBRARY_BASE_DIR, "state")
 METRICS_STATE_DIR: str = os.path.join(STATE_DIR, "metrics")
+ANNUAL_REPORTS_DIR: str = os.path.join(METRICS_STATE_DIR, "reports")
+GITHUB_ORG: str = str(get_conf("github.org", get_conf("github.prod_owner", "open-neuromorphic")))
 
 FINAL_OUTPUT_DIR: str = os.path.join(LIBRARY_BASE_DIR, "google_docs")
 

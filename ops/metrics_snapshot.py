@@ -212,6 +212,24 @@ def render_markdown_report(snapshot: dict[str, Any]) -> str:
             for s in zero_searches[:15]:
                 lines.append(f"| `{s.get('searchTerm', '')}` | {s.get('eventCount', 0)} | {s.get('totalUsers', 0)} |")
 
+        surface_clicks = ga4.get("ecosystem_surface_clicks") or []
+        if surface_clicks:
+            lines.extend(["", "### Ecosystem Outbound Clicks by Surface", "| Surface | Clicks | Users |", "| :--- | ---: | ---: |"])
+            for s in surface_clicks[:15]:
+                lines.append(f"| `{s.get('surface', '')}` | {s.get('clicks', 0)} | {s.get('users', 0)} |")
+
+        project_clicks = ga4.get("ecosystem_project_clicks") or []
+        if project_clicks:
+            lines.extend(["", "### Ecosystem Outbound Clicks by Project", "| Project Slug | Surface | Clicks | Users |", "| :--- | :--- | ---: | ---: |"])
+            for p in project_clicks[:15]:
+                lines.append(f"| `{p.get('project_slug', '')}` | `{p.get('surface', '')}` | {p.get('clicks', 0)} | {p.get('users', 0)} |")
+
+        video_starts = ga4.get("video_starts") or []
+        if video_starts:
+            lines.extend(["", "### Embedded YouTube Video Starts", "| Video ID | Starts | Users |", "| :--- | ---: | ---: |"])
+            for v in video_starts[:15]:
+                lines.append(f"| `{v.get('video_id', '')}` | {v.get('starts', 0)} | {v.get('users', 0)} |")
+
         funnels = ga4.get("funnels") or {}
         if funnels:
             lines.append("")
