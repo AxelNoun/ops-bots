@@ -1184,7 +1184,11 @@ class ScribeMenuCog(commands.Cog):
         try:
             async with library_sync_lock:
                 res = await sync_fireflies()
-                await asyncio.to_thread(sync_all_sources)
+                try:
+                    await asyncio.to_thread(sync_all_sources)
+                except Exception as e:
+                    # An unreadable library.json must not hide the quota and pending-meeting alerts below.
+                    logger.error(f"Library index sync failed during Fireflies poll: {e}")
                 await record_fireflies_sync_async(
                     newly_archived=res.newly_archived,
                     rescued=res.rescued_from_pending,

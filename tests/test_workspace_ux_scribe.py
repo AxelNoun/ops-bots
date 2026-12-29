@@ -232,3 +232,23 @@ def test_scribe_sync_now_updates_in_place_and_registers_all_actions(isolated_env
         assert len(cog.bot.menu_registry) >= 25
 
     asyncio.run(_run())
+
+
+def test_fireflies_poll_still_alerts_when_library_is_unreadable(isolated_env, monkeypatch):
+    monkeypatch.setattr(config, "FIREFLIES_API_KEY", "x")
+    source = config.DiscordChannelSource(key="leadership", channel_name="leadership", category_tag="leadership")
+    monkeypatch.setattr(config, "DISCORD_CHANNELS", [source])
+    (isolated_env / "library.json").write_text("{broken", encoding="utf-8")
+    result = MagicMock(newly_archived=0, rescued_from_pending=0, pending_untranscribed=[])
+    result.quota.minutes_consumed = config.FIREFLIES_ALERT_MINUTES + 1.0
+    channel = MagicMock(send=AsyncMock())
+    cog = MagicMock()
+    cog.bot.wait_until_ready = AsyncMock()
+
+    with patch("cogs.menu_scribe.sync_fireflies", AsyncMock(return_value=result)), \
+         patch("cogs.menu_scribe.resolve_text_channel", return_value=channel):
+        asyncio.run(ScribeMenuCog.fireflies_poll_task.coro(cog))
+
+    channel.send.assert_awaited_once()
+    assert "Quota Alert" in channel.send.await_args.args[0]
+    assert (isolated_env / "library.json").read_text(encoding="utf-8") == "{broken"

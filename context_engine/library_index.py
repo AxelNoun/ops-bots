@@ -33,6 +33,8 @@ class ContextLibrary:
             self._loaded_mtime_ns: int | None = None
             self._batch_depth: int = 0
             self._dirty: bool = False
+            self._load_error: str | None = None
+            self._malformed: dict[str, object] = {}
             self._load()
             self._initialized = True
 
@@ -45,6 +47,8 @@ class ContextLibrary:
     def _load(self):
         with self._lock:
             self.entries = {}
+            self._load_error = None
+            self._malformed = {}
             if os.path.exists(self.filepath):
                 try:
                     with open(self.filepath, "r", encoding="utf-8") as f:
@@ -53,9 +57,11 @@ class ContextLibrary:
                             try:
                                 self.entries[k] = LibraryEntry(**v)
                             except Exception as e:
-                                logger.warning(f"Dropped malformed library entry {k}: {e}")
+                                self._malformed[k] = v
+                                logger.warning(f"Ignored malformed library entry {k} (kept on disk): {e}")
                     self._loaded_mtime_ns = self._current_mtime_ns()
                 except Exception as e:
+                    self._load_error = str(e)
                     logger.error(f"Error loading ContextLibrary: {e}")
             else:
                 self._loaded_mtime_ns = None
@@ -70,17 +76,21 @@ class ContextLibrary:
             if self._batch_depth > 0:
                 return
             disk_mtime = self._current_mtime_ns()
-            if disk_mtime != self._loaded_mtime_ns:
+            if self._load_error or disk_mtime != self._loaded_mtime_ns:
                 self._load()
+
+    def _require_readable(self):
+        # Saving after a failed load would replace the whole index with the few entries added since.
+        if self._load_error:
+            raise RuntimeError(f"Refusing to overwrite unreadable {self.filepath}: {self._load_error}")
 
     def _save(self):
         with self._lock:
+            self._require_readable()
             parent = os.path.dirname(self.filepath)
             os.makedirs(parent, exist_ok=True)
-            payload = json.dumps(
-                {k: v.model_dump(exclude_none=True) for k, v in self.entries.items()},
-                indent=2,
-            )
+            valid = {k: v.model_dump(exclude_none=True) for k, v in self.entries.items()}
+            payload = json.dumps({**self._malformed, **valid}, indent=2)
             fd, tmp_path = tempfile.mkstemp(prefix=".library.", suffix=".tmp", dir=parent)
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -97,6 +107,7 @@ class ContextLibrary:
     def batch(self):
         with self._lock:
             self._reload_if_changed()
+            self._require_readable()
             self._batch_depth += 1
         try:
             yield self
@@ -140,6 +151,10 @@ class ContextLibrary:
     def add_or_update(self, entry_id, **kwargs):
         with self._lock:
             self._reload_if_changed()
+            if entry_id in self._malformed:
+                # Recreating it would silently drop its exclusion, tier and summary: leave it for manual repair.
+                logger.warning(f"Not updating malformed library entry {entry_id}; repair it in {self.filepath}")
+                return
             src_candidate = kwargs.get("source_path")
             if src_candidate and kwargs.get("token_count") is None:
                 try:
