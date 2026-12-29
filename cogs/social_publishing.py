@@ -166,6 +166,28 @@ def _get_edition_lock(edition_id: str, platform: str) -> asyncio.Lock:
     return lock
 
 
+async def _save_platform_state(edition: WeeklyVideoEdition, platform: str) -> None:
+    """Persists one platform of an edition without touching the other platforms.
+
+    Locks are per platform but all platforms share one JSON file, and `edition` may have been loaded
+    minutes ago (render, upload). Merge into the stored copy so a concurrent publish is never undone.
+    """
+    async with _get_edition_lock(edition.edition_id, "*"):
+        latest = await social_editions_store.get_async(edition.edition_id) or edition
+        latest.platforms[platform] = edition.platforms[platform]
+        latest.overall_status = compute_overall_status(latest.platforms)
+        await social_editions_store.put_async(edition.edition_id, latest)
+        # Callers keep using their own object for the review card, so bring it up to date.
+        for field in WeeklyVideoEdition.model_fields:
+            setattr(edition, field, getattr(latest, field))
+
+
+async def _is_published(edition_id: str, platform: str) -> bool:
+    edition = await social_editions_store.get_async(edition_id)
+    pstate = edition.platforms.get(platform) if edition else None
+    return bool(pstate and pstate.status == "published")
+
+
 def _resolve_max_upload_bytes(channel: discord.abc.GuildChannel | None) -> int:
     guild = getattr(channel, "guild", None)
     raw_limit = getattr(guild, "filesize_limit", None)
@@ -350,8 +372,7 @@ async def render_edition_platform(
         rendered_at=now_iso,
         error_message=None,
     )
-    edition.overall_status = compute_overall_status(edition.platforms)
-    await social_editions_store.put_async(edition_id, edition)
+    await _save_platform_state(edition, platform)
     return edition, result, export
 
 
@@ -575,7 +596,7 @@ class EditCaptionModal(discord.ui.Modal, title="Edit Social Post Caption"):
                 return await interaction.followup.send("⚠️ Already published.", ephemeral=True)
 
             pstate.caption_text = (self.caption_input.value or "").strip()
-            await social_editions_store.put_async(self.edition_id, edition)
+            await _save_platform_state(edition, self.platform)
             export = await _load_export_optional(edition)
 
             if self.source_message:
@@ -641,8 +662,7 @@ class MarkPostedModal(discord.ui.Modal, title="Mark Video as Manually Posted"):
             pstate.published_at = datetime.now(timezone.utc).isoformat()
             pstate.external_post_url = raw_url or None
             pstate.error_message = None
-            edition.overall_status = compute_overall_status(edition.platforms)
-            await social_editions_store.put_async(self.edition_id, edition)
+            await _save_platform_state(edition, self.platform)
 
             export = await _load_export_optional(edition)
             if self.source_message:
@@ -749,8 +769,7 @@ async def _handle_approve(interaction: discord.Interaction, edition: WeeklyVideo
         pstate.external_post_url = post_url
         pstate.published_at = datetime.now(timezone.utc).isoformat()
         pstate.error_message = None
-        edition.overall_status = compute_overall_status(edition.platforms)
-        await social_editions_store.put_async(edition.edition_id, edition)
+        await _save_platform_state(edition, platform)
 
         if platform == "youtube":
             thumb_path = await asyncio.to_thread(_resolve_slide1_thumbnail, pstate, platform)
@@ -803,7 +822,7 @@ async def _handle_approve(interaction: discord.Interaction, edition: WeeklyVideo
     except Exception as e:
         logger.exception(f"Failed publishing {edition.edition_id} ({platform}): {e}")
         pstate.error_message = str(e)
-        await social_editions_store.put_async(edition.edition_id, edition)
+        await _save_platform_state(edition, platform)
         await interaction.followup.send(f"❌ Publish failed (state kept pending so you can retry): `{e}`", ephemeral=True)
 
 
@@ -844,8 +863,7 @@ async def _handle_reject(interaction: discord.Interaction, edition: WeeklyVideoE
         return
 
     pstate.status = "rejected"
-    edition.overall_status = compute_overall_status(edition.platforms)
-    await social_editions_store.put_async(edition.edition_id, edition)
+    await _save_platform_state(edition, platform)
 
     export = await _load_export_optional(edition)
     if interaction.message:
@@ -889,8 +907,7 @@ async def post_review_card(
                 logger.debug(f"Could not disable superseded review card {prev_msg_id}: {e}")
 
     pstate.status = "pending_approval"
-    edition.overall_status = compute_overall_status(edition.platforms)
-    await social_editions_store.put_async(edition.edition_id, edition)
+    await _save_platform_state(edition, platform)
 
     if thread is None:
         starter_msg = await channel.send(
@@ -941,7 +958,7 @@ async def post_review_card(
     )
     if isinstance(getattr(sent_msg, "id", None), int):
         pstate.review_message_id = sent_msg.id
-    await social_editions_store.put_async(edition.edition_id, edition)
+    await _save_platform_state(edition, platform)
     return sent_msg
 
 
@@ -1002,8 +1019,7 @@ class SocialPublishingCog(commands.GroupCog, group_name="onm-social", group_desc
                         pstate = fresh.platforms.setdefault(plat, PlatformPublishState())
                         pstate.status = "failed"
                         pstate.error_message = str(e)
-                        fresh.overall_status = compute_overall_status(fresh.platforms)
-                        await social_editions_store.put_async(fresh.edition_id, fresh)
+                        await _save_platform_state(fresh, plat)
                         try:
                             await review_chan.send(
                                 f"⚠️ Failed to render weekly social video `{fresh.edition_id}` ({plat}): `{e}`\n"
@@ -1175,6 +1191,9 @@ class SocialPublishingCog(commands.GroupCog, group_name="onm-social", group_desc
                     summary_lines.append(f"⏳ `{plat}` is already being rendered or published.")
                     continue
                 async with lock:
+                    if await _is_published(edition_id, plat):
+                        summary_lines.append(f"⚠️ `{plat}` is already published; skipped.")
+                        continue
                     updated_ed, result, export = await render_edition_platform(
                         edition_id, platform=plat, keep_existing_caption=keep_caption
                     )
@@ -1238,6 +1257,9 @@ class SocialPublishingCog(commands.GroupCog, group_name="onm-social", group_desc
                 async with lock:
                     fresh = await social_editions_store.get_async(edition_id)
                     if not fresh or plat not in fresh.platforms:
+                        continue
+                    if fresh.platforms[plat].status == "published":
+                        posted_lines.append(f"⚠️ `{plat}` is already published; skipped.")
                         continue
                     export = await _load_export_optional(fresh)
                     sent_msg = await post_review_card(chan, fresh, platform=plat, export=export)
