@@ -172,6 +172,86 @@ def test_approve_button_rbac_publishes_via_api_and_blocks_double_publish(tmp_pat
         assert "already published" in admin_inter_2.followup.send.await_args.args[0].lower()
 
 
+def _button_states(inter: MagicMock) -> list[bool]:
+    """One entry per edit of the review card: True when all its buttons were disabled."""
+    return [all(c.disabled for c in call.kwargs["view"].children) for call in inter.message.edit.await_args_list]
+
+
+def test_approve_disables_buttons_during_upload_and_restores_them_on_failure(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(config, "SOCIAL_VIDEOS_DIR", str(tmp_path / "artifacts" / "social_videos"))
+    monkeypatch.setattr(config, "LINKEDIN_ACCESS_TOKEN", "tok-123")
+    monkeypatch.setattr(config, "LINKEDIN_AUTHOR_URN", "urn:li:organization:42")
+
+    ed = _seed_edition(tmp_path, "2026-12-15")
+    mp4 = tmp_path / "2026-12-15_linkedin.mp4"
+    mp4.write_bytes(b"MP4")
+    ed.platforms["linkedin"] = PlatformPublishState(
+        status="pending_approval", rendered_mp4_path=str(mp4), caption_text="Caption text"
+    )
+    social_editions_store.put("2026-12-15", ed)
+    btn = SocialReviewButton("approve", "2026-12-15", "linkedin", "Approve", discord.ButtonStyle.success)
+
+    def click(outcome) -> MagicMock:
+        inter = _make_interaction(is_admin=True)
+
+        async def fake_publish(**kw):
+            # The card is already greyed out when the upload starts.
+            assert _button_states(inter) == [True]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        with patch("cogs.social_publishing.publish_linkedin_video", side_effect=fake_publish) as mock_pub:
+            asyncio.run(btn.callback(inter))
+        assert mock_pub.call_count == 1
+        return inter
+
+    failed = click(RuntimeError("LinkedIn is down"))
+    assert social_editions_store.get("2026-12-15").platforms["linkedin"].status == "pending_approval"
+    assert "LinkedIn is down" in failed.followup.send.await_args.args[0]
+    assert _button_states(failed) == [True, False]
+
+    published = click(("urn:li:video:v1", "urn:li:share:p1", "https://www.linkedin.com/feed/update/urn:li:share:p1/"))
+    assert social_editions_store.get("2026-12-15").platforms["linkedin"].status == "published"
+    assert _button_states(published) == [True, True]
+
+
+def test_approve_restores_buttons_when_the_rendered_video_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(config, "SOCIAL_VIDEOS_DIR", str(tmp_path / "artifacts" / "social_videos"))
+    monkeypatch.setattr(config, "LINKEDIN_ACCESS_TOKEN", "tok-123")
+    monkeypatch.setattr(config, "LINKEDIN_AUTHOR_URN", "urn:li:organization:42")
+    ed = _seed_edition(tmp_path, "2026-12-15")
+    ed.platforms["linkedin"] = PlatformPublishState(status="pending_approval", rendered_mp4_path=str(tmp_path / "gone.mp4"))
+    social_editions_store.put("2026-12-15", ed)
+
+    # Re-render is the way out of this state, so the button has to work again.
+    inter = _make_interaction(is_admin=True)
+    btn = SocialReviewButton("approve", "2026-12-15", "linkedin", "Approve", discord.ButtonStyle.success)
+    asyncio.run(btn.callback(inter))
+    assert _button_states(inter) == [True, False]
+
+
+def test_approve_still_publishes_when_the_card_cannot_be_edited(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(config, "SOCIAL_VIDEOS_DIR", str(tmp_path / "artifacts" / "social_videos"))
+    monkeypatch.setattr(config, "LINKEDIN_ACCESS_TOKEN", "tok-123")
+    monkeypatch.setattr(config, "LINKEDIN_AUTHOR_URN", "urn:li:organization:42")
+    ed = _seed_edition(tmp_path, "2026-12-15")
+    mp4 = tmp_path / "2026-12-15_linkedin.mp4"
+    mp4.write_bytes(b"MP4")
+    ed.platforms["linkedin"] = PlatformPublishState(status="pending_approval", rendered_mp4_path=str(mp4), caption_text="Cap")
+    social_editions_store.put("2026-12-15", ed)
+
+    inter = _make_interaction(is_admin=True)
+    inter.message.edit = AsyncMock(side_effect=RuntimeError("Discord is down"))
+    btn = SocialReviewButton("approve", "2026-12-15", "linkedin", "Approve", discord.ButtonStyle.success)
+    with patch("cogs.social_publishing.publish_linkedin_video", AsyncMock(return_value=("urn:v", "urn:p", "https://x.test/p"))):
+        asyncio.run(btn.callback(inter))
+    assert social_editions_store.get("2026-12-15").platforms["linkedin"].status == "published"
+
+
 def test_manual_mode_opens_mark_posted_modal_updates_starter_and_supports_edit_and_reject(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(config, "SOCIAL_VIDEOS_DIR", str(tmp_path / "artifacts" / "social_videos"))
