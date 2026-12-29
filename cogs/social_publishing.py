@@ -537,11 +537,29 @@ class SocialReviewButton(
                 )
 
             if self.action == "approve":
-                await _handle_approve(interaction, edition, self.platform)
+                # The card is only refreshed once the upload and its follow-up steps are done, which can take minutes.
+                await _set_review_buttons(interaction.message, self.edition_id, self.platform, disabled=True)
+                try:
+                    await _handle_approve(interaction, edition, self.platform)
+                finally:
+                    if edition.platforms[self.platform].status != "published":
+                        await _set_review_buttons(interaction.message, self.edition_id, self.platform, disabled=False)
             elif self.action == "rerender":
                 await _handle_rerender(interaction, edition, self.platform)
             elif self.action == "reject":
                 await _handle_reject(interaction, edition, self.platform)
+
+
+async def _set_review_buttons(message: discord.Message | None, edition_id: str, platform: str, disabled: bool) -> None:
+    if not message:
+        return
+    try:
+        await asyncio.wait_for(
+            message.edit(view=build_review_view(edition_id, platform, disabled=disabled)),
+            timeout=MESSAGE_EDIT_TIMEOUT_SECONDS,
+        )
+    except Exception as e:
+        logger.warning(f"Could not update review buttons for {edition_id} ({platform}): {e}")
 
 
 def build_review_view(edition_id: str, platform: str, disabled: bool = False) -> discord.ui.View:
