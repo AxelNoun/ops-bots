@@ -163,6 +163,15 @@ def render_markdown_report(snapshot: dict[str, Any]) -> str:
         else:
             lines.append("- **Hub (`/neuromorphic-computing/`):** Not in top 100 pages by clicks/impressions yet.")
 
+        gen_ai = gsc.get("generative_ai")
+        if isinstance(gen_ai, dict) and not gen_ai.get("error"):
+            lines.append(
+                f"- **Generative AI (subset of overall, `scope=generativeAi`):** "
+                f"**{gen_ai.get('clicks', 0)} clicks** ({gen_ai.get('click_share_pct', 0)}% of total), "
+                f"**{gen_ai.get('impressions', 0)} impressions** ({gen_ai.get('impression_share_pct', 0)}% of total), "
+                f"CTR `{gen_ai.get('ctr_pct', 0)}%`"
+            )
+
         competing = (gsc.get("head_term_cannibalization") or {}).get("pages_competing_for_keyword") or []
         if competing:
             lines.extend(["", "### Pages Competing for `neuromorphic computing`", "| Page | Clicks | Impressions | CTR % | Avg Pos |", "| :--- | ---: | ---: | ---: | ---: |"])

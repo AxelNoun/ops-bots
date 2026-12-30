@@ -379,6 +379,7 @@ class GSCClient:
         row_limit: int = 100,
         dimension_filter_groups: list[dict[str, Any]] | None = None,
         search_type: str = "web",
+        scope: str | None = None,
     ) -> list[dict[str, Any]]:
         encoded_site = quote(site_url, safe="")
         body: dict[str, Any] = {
@@ -391,6 +392,8 @@ class GSCClient:
             body["dimensions"] = dimensions
         if dimension_filter_groups:
             body["dimensionFilterGroups"] = dimension_filter_groups
+        if scope:
+            body["scope"] = scope
         data = _request_json(
             self.session,
             "POST",
@@ -596,6 +599,48 @@ class GSCClient:
         head_term = self.analyze_cannibalization(site_url, keyword="neuromorphic computing", days=days)
         sitemaps = self.list_sitemaps(site_url)
 
+        generative_ai: dict[str, Any] | None = None
+        if end_date >= "2026-05-18":
+            ai_start = max(start_date, "2026-05-18")
+            try:
+                ai_rows = self.query_search_analytics(
+                    site_url, start_date=ai_start, end_date=end_date, dimensions=[], row_limit=1, scope="generativeAi"
+                )
+                ai_pages_raw = self.query_search_analytics(
+                    site_url,
+                    start_date=ai_start,
+                    end_date=end_date,
+                    dimensions=["page"],
+                    row_limit=15,
+                    scope="generativeAi",
+                )
+                ai_row = ai_rows[0] if ai_rows else {}
+                ai_clicks = int(ai_row.get("clicks", 0))
+                ai_impr = int(ai_row.get("impressions", 0))
+                generative_ai = {
+                    "date_range": {"start_date": ai_start, "end_date": end_date},
+                    "clicks": ai_clicks,
+                    "impressions": ai_impr,
+                    "ctr_pct": round(float(ai_row.get("ctr", 0)) * 100.0, 2),
+                    "click_share_pct": (
+                        round((ai_clicks / cur_totals["clicks"]) * 100.0, 1) if cur_totals["clicks"] else 0.0
+                    ),
+                    "impression_share_pct": (
+                        round((ai_impr / cur_totals["impressions"]) * 100.0, 1) if cur_totals["impressions"] else 0.0
+                    ),
+                    "top_pages": [
+                        {
+                            "page": str((r.get("keys") or [""])[0]),
+                            "clicks": int(r.get("clicks", 0)),
+                            "impressions": int(r.get("impressions", 0)),
+                            "ctr_pct": round(float(r.get("ctr", 0)) * 100.0, 2),
+                        }
+                        for r in ai_pages_raw
+                    ],
+                }
+            except GoogleMetricsError as exc:
+                generative_ai = {"error": str(exc)}
+
         return {
             "site_url": site_url,
             "date_range": {"start_date": start_date, "end_date": end_date, "days": days},
@@ -606,6 +651,7 @@ class GSCClient:
                 "clicks": _pct_delta(cur_totals["clicks"], prev_totals["clicks"]),
                 "impressions": _pct_delta(cur_totals["impressions"], prev_totals["impressions"]),
             },
+            "generative_ai": generative_ai,
             "hub_page": {
                 "url": hub_exact_url,
                 "summary": next((p for p in top_pages if p["page"] == hub_exact_url), None),
