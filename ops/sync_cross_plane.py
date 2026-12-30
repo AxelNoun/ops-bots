@@ -264,14 +264,23 @@ def summarize_communications_repo(communications_dir: Path) -> dict[str, Any]:
     if not communications_dir.is_dir():
         return {"available": False, "path": str(communications_dir)}
     docs_dir = communications_dir / "docs"
-    charter = docs_dir / "ONM-Organisational-Charter.md"
-    policies_dir = docs_dir / "policies"
-    sponsorships_dir = docs_dir / "sponsorships"
+    use_docs_root = (
+        (docs_dir / "ONM-Organisational-Charter.md").is_file()
+        or (docs_dir / "policies").is_dir()
+    )
+    base_dir = docs_dir if use_docs_root else communications_dir
+    layout = "docs" if use_docs_root else "root"
+
+    charter = base_dir / "ONM-Organisational-Charter.md"
+    policies_dir = base_dir / "policies"
+    sponsorships_dir = base_dir / "sponsorships"
     policies = sorted(p.relative_to(communications_dir).as_posix() for p in policies_dir.glob("*.md")) if policies_dir.is_dir() else []
     sponsorships = sorted(p.relative_to(communications_dir).as_posix() for p in sponsorships_dir.glob("*.md")) if sponsorships_dir.is_dir() else []
     return {
         "available": True,
         "source_path": str(communications_dir),
+        "layout": layout,
+        "charter_path": charter.relative_to(communications_dir).as_posix() if charter.is_file() else None,
         "charter_present": charter.is_file(),
         "policy_docs": policies,
         "sponsorship_docs": sponsorships,
@@ -349,19 +358,24 @@ def build_cross_plane_state(
         snap = collect_snapshot(include_members=True)
         discord_section = summarize_discord_snapshot(snap)
 
+    comms_summary = summarize_communications_repo(communications_dir) if communications_dir is not None else None
+    canonical_open_doc = "communications/docs/policies/open-definition.md"
+    if comms_summary and comms_summary.get("layout") == "root":
+        canonical_open_doc = "communications/policies/open-definition.md"
+
     state: dict[str, Any] = {
         "schema_version": 2,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "open_policy": {
-            "canonical_doc": "communications/docs/policies/open-definition.md",
+            "canonical_doc": canonical_open_doc,
             "allowed_permissive_licenses": ["CC BY", "CC BY-SA", "CC0 / Public Domain", "MIT", "Apache 2.0", "BSD"],
             "excluded_from_open_feeds": ["CC BY-NC", "CC BY-ND", "CC BY-NC-SA", "CC BY-NC-ND", "arXiv non-exclusive"],
         },
         "discord": discord_section,
         "website": summarize_website_directories(website_dir),
     }
-    if communications_dir is not None:
-        state["communications"] = summarize_communications_repo(communications_dir)
+    if comms_summary is not None:
+        state["communications"] = comms_summary
     return state
 
 

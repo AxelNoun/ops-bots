@@ -12,6 +12,7 @@ from pipeline.summarize.transcript import (
     SUMMARY_PROMPT_VERSION,
     _is_summary_stale_fast,
     load_summary_guides,
+    resolve_summary_profile,
     summarize_single_entry,
     summary_history_dir,
 )
@@ -94,22 +95,7 @@ def _short_error_reason(e: Exception) -> str:
 
 def resolve_target_profile(entry: LibraryEntry) -> dict[str, str] | None:
     """Returns recommended target {model, thinking_level, service_tier} for an entry, or None if skipped."""
-    if entry.excluded or entry.category_tag in set(config.LLM_UPGRADE_SKIP_CATEGORIES):
-        return None
-    policy = config.LLM_UPGRADE_POLICY or config.DEFAULT_LLM_UPGRADE_POLICY
-    for key in (entry.source_type, entry.category_tag, entry.audience_tier):
-        if key in policy:
-            raw = policy[key]
-            return {
-                "model": raw.get("model", "gemini-4-hydrogen"),
-                "thinking_level": raw.get("thinking_level", "medium"),
-                "service_tier": raw.get("service_tier", config.LLM_UPGRADE_DEFAULT_SERVICE_TIER),
-            }
-    return {
-        "model": "gemini-4-hydrogen",
-        "thinking_level": "medium",
-        "service_tier": config.LLM_UPGRADE_DEFAULT_SERVICE_TIER,
-    }
+    return resolve_summary_profile(entry)
 
 
 def estimate_entry_upgrade(

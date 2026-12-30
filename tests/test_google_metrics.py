@@ -331,3 +331,77 @@ def test_write_snapshot_artifacts_and_markdown_render(tmp_path: Path):
     assert "snntorch.readthedocs.io" in md
     assert "hub_to_guides" in md
     assert "3388" in md
+
+
+def test_metrics_snapshot_query_sections_and_surfaces_clis(tmp_path: Path, monkeypatch, capsys):
+    reports_dir = tmp_path / "reports" / "2026"
+    reports_dir.mkdir(parents=True)
+    annual_file = reports_dir / "annual_snapshot_2026.json"
+    annual_file.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "generated_at": "2026-12-28T15:56:51+00:00",
+            "ga4": {
+                "sections": [
+                    {"section": "hardware_guides", "views": 5000},
+                    {"section": "software_guides", "views": 4000},
+                    {"section": "blog", "views": 3000},
+                ],
+                "primary_totals": {"sessions": 10000},
+            },
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(metrics_snapshot.config, "METRICS_STATE_DIR", str(tmp_path))
+
+    assert metrics_snapshot.main(["query", "--source", "annual"]) == 0
+    idx_out = json.loads(capsys.readouterr().out)
+    assert idx_out["index"]["ga4"]["sections"] == "list[3]"
+
+    assert metrics_snapshot.main(["query", "--source", "annual", "--section", "ga4.sections", "--limit", "2"]) == 0
+    sec_out = json.loads(capsys.readouterr().out)
+    assert len(sec_out["data"]) == 3
+    assert sec_out["data"][0]["section"] == "hardware_guides"
+    assert "_truncated" in sec_out["data"][2]
+
+    payloads = iter([
+        {
+            "dimensionHeaders": [{"name": "pagePath"}],
+            "metricHeaders": [
+                {"name": "screenPageViews"},
+                {"name": "activeUsers"},
+                {"name": "engagedSessions"},
+                {"name": "userEngagementDuration"},
+            ],
+            "rows": [
+                {
+                    "dimensionValues": [{"value": "/neuromorphic-computing/hardware/loihi/"}],
+                    "metricValues": [{"value": "120"}, {"value": "90"}, {"value": "80"}, {"value": "7200"}],
+                }
+            ],
+        },
+        {
+            "dimensionHeaders": [{"name": "customEvent:surface"}],
+            "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}],
+            "rows": [
+                {
+                    "dimensionValues": [{"value": "software_cards"}],
+                    "metricValues": [{"value": "45"}, {"value": "30"}],
+                }
+            ],
+        },
+        {"dimensionHeaders": [{"name": "customEvent:project_slug"}, {"name": "customEvent:surface"}], "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}], "rows": []},
+        {"dimensionHeaders": [{"name": "customEvent:video_id"}], "metricHeaders": [{"name": "eventCount"}, {"name": "totalUsers"}], "rows": []},
+    ])
+    fake_session = FakeSession(lambda method, url, body: FakeResponse(200, next(payloads)))
+    monkeypatch.setattr(metrics_snapshot, "build_authorized_session", lambda write=False: fake_session)
+    monkeypatch.setattr(metrics_snapshot, "_resolve_ga4_property", lambda admin, prop_id=None: ("421416786", "properties/421416786/dataStreams/1"))
+
+    assert metrics_snapshot.main(["sections", "--days", "14", "--json"]) == 0
+    live_sec = json.loads(capsys.readouterr().out)
+    assert live_sec["sections"][0]["section"] == "hardware_guides"
+    assert live_sec["sections"][0]["engagement_hours"] == 2.0
+
+    assert metrics_snapshot.main(["surfaces-and-videos", "--days", "14"]) == 0
+    live_sv = json.loads(capsys.readouterr().out)
+    assert live_sv["ecosystem_surface_clicks"][0]["surface"] == "software_cards"
