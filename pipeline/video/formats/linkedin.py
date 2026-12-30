@@ -35,6 +35,7 @@ DUR = {"intro": 6.5, "entry": 8.0, "cta": 6.5}
 BG_BASE = "#0e1621"
 INK = "#f4f7fb"
 AUTHOR_INK = "#dce7f3"
+AUTHOR_HIGHLIGHT = "#fde047"
 BODY_SLATE = "#cad7e6"
 MUTED_META = "#8fa2b8"
 
@@ -142,17 +143,15 @@ def intro_slide(data: dict, items: list, t: dict) -> str:
         size = 34 if len(title) <= 64 else (32 if len(title) <= 96 else 30)
         authors_inner = _format_intro_authors_html(it)
         flames = int(it.get("flame_count") or 0)
-        vote_cls = "votes"
-        if flames >= 100:
-            vote_cls += " digits-3"
-        if flames == 0:
-            vote_cls += " zero"
+        vote_html = ""
+        if flames > 0:
+            vote_cls = "votes digits-3" if flames >= 100 else "votes"
+            vote_html = f'<div class="{vote_cls}">{FLAME}<span>{flames}</span></div>'
         author_html = f'<div class="ra">{authors_inner}</div>' if authors_inner else ""
         rank_str = f"{rank:02d}"
         rows.append(
             f'<div class="row r{rank}" style="--accent:{accent}">'
-            f'<div class="idx"><div class="num">{rank_str}</div>'
-            f'<div class="{vote_cls}">{FLAME}<span>{flames}</span></div></div>'
+            f'<div class="idx"><div class="num">{rank_str}</div>{vote_html}</div>'
             f'<div class="rb"><div class="rt" style="font-size:{size}px">{html.escape(title)}</div>'
             f'{author_html}</div></div>'
         )
@@ -194,13 +193,12 @@ def intro_slide(data: dict, items: list, t: dict) -> str:
 .idx{{flex:0 0 64px;width:64px;display:flex;flex-direction:column;align-items:center;justify-content:center}}
 .num{{font-family:'Roboto Slab',serif;font-weight:700;font-size:40px;line-height:.94;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--accent)}}
 .votes{{margin-top:8px;height:30px;min-width:58px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;color:#ffd0a6;background:rgba(223,120,71,.20)}}
-.votes.zero{{color:{MUTED_META};background:rgba(255,255,255,.06)}}
 .votes.digits-3{{font-size:15px;padding:0 6px;gap:2px}}
 .votes .ico{{width:16px;height:16px;flex:none}}
 .votes.digits-3 .ico{{width:14px;height:14px}}
 .rb{{flex:1;min-width:0}}
 .rt{{font-family:Inter,sans-serif;font-weight:700;line-height:1.15;letter-spacing:-.018em;color:{INK};display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
-.ra{{font-family:Inter,sans-serif;font-size:30px;font-weight:500;line-height:1.25;letter-spacing:-.004em;color:{AUTHOR_INK};margin-top:8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
+.ra{{font-family:Inter,sans-serif;font-size:30px;font-weight:500;line-height:1.25;letter-spacing:-.004em;color:{AUTHOR_HIGHLIGHT};margin-top:8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}}
 .ra .more{{font-size:26px;font-weight:500;color:{MUTED_META}}}
 .empty{{text-align:center;font-family:'Roboto Slab',serif;font-size:40px;line-height:1.35;color:{INK}}}"""
 
@@ -234,7 +232,7 @@ def entry_slide(it: dict, total: int, data: dict, t: dict) -> str:
     comments = int(it.get("thread_messages") or 0)
     participants = int(it.get("participant_count") or 0)
 
-    vote_stat_cls = "stat" if flames > 0 else "stat muted"
+    vote_stat = f'<span class="stat">{FLAME}{plural(flames, "vote")}</span>' if flames > 0 else ""
     if comments > 0:
         comment_stat = f'<span class="stat muted">{BUBBLE}{plural(comments, "comment")}</span>'
         part_stat = f'<span class="stat muted">{PEOPLE}{participants}</span>' if participants > 0 else ""
@@ -266,7 +264,7 @@ def entry_slide(it: dict, total: int, data: dict, t: dict) -> str:
 .chip .ico{{width:23px;height:23px;flex:none}}
 .chip-live{{color:#fbd38d;border-color:rgba(224,183,88,.45);background:rgba(224,183,88,.11)}}
 .title{{font-family:'Roboto Slab',serif;font-weight:700;font-size:{tsize}px;line-height:1.15;letter-spacing:-.015em;color:{INK};margin:24px 0 18px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
-.authors{{font-size:37px;line-height:1.26;letter-spacing:-.004em;color:{AUTHOR_INK};font-weight:600;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
+.authors{{font-size:37px;line-height:1.26;letter-spacing:-.004em;color:{AUTHOR_HIGHLIGHT};font-weight:600;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
 .abstract{{position:relative;font-size:33px;font-weight:400;line-height:1.43;color:{BODY_SLATE};margin-top:26px;padding-left:24px;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}}
 .abstract::before{{content:"";position:absolute;left:0;top:5px;bottom:5px;width:4px;border-radius:2px;background:linear-gradient(180deg,{TEAL} 0%,{CORAL} 55%,{GOLD} 100%)}}
 .stats{{display:flex;gap:32px;margin-top:32px;font-size:38px;font-weight:700;font-variant-numeric:tabular-nums;color:{INK};flex-wrap:wrap}}
@@ -281,7 +279,7 @@ def entry_slide(it: dict, total: int, data: dict, t: dict) -> str:
 <div class="title">{html.escape(title)}</div>
 {authors_html}
 {abstract_html}
-<div class="stats"><span class="{vote_stat_cls}">{FLAME}{plural(flames, 'vote')}</span>{comment_stat}{part_stat}</div>
+<div class="stats">{vote_stat}{comment_stat}{part_stat}</div>
 </div><div class="dots">{dots}</div><div class="foot-meta">{html.escape(foot_meta)}</div>""",
         t,
         css,

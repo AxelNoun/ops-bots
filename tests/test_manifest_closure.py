@@ -337,3 +337,19 @@ def test_sync_cross_plane_compiled_ssots_and_reconcile_entities(tmp_path):
     report2 = reconcile_entities(website_dir=site, meta_dir=meta)
     assert report2["governance"]["slug_mismatches"] == []
     assert report2["contributors"]["glossary_to_site_slug_mismatches"] == []
+
+    # Verify communications root layout (docs/promote-to-root) is handled identically
+    root_comms = tmp_path / "comms_root"
+    (root_comms / "policies").mkdir(parents=True)
+    (root_comms / "sponsorships").mkdir(parents=True)
+    (root_comms / "ONM-Organisational-Charter.md").write_text("# Charter\n", encoding="utf-8")
+    (root_comms / "policies" / "open-definition.md").write_text("# Open\n", encoding="utf-8")
+    (root_comms / "sponsorships" / "MOU-Test.md").write_text("# MOU\n", encoding="utf-8")
+
+    root_state = build_cross_plane_state(website_dir=site, skip_discord=True, communications_dir=root_comms)
+    assert root_state["communications"]["layout"] == "root"
+    assert root_state["communications"]["charter_present"] is True
+    assert root_state["communications"]["charter_path"] == "ONM-Organisational-Charter.md"
+    assert root_state["communications"]["policy_docs"] == ["policies/open-definition.md"]
+    assert root_state["communications"]["sponsorship_docs"] == ["sponsorships/MOU-Test.md"]
+    assert root_state["open_policy"]["canonical_doc"] == "communications/policies/open-definition.md"

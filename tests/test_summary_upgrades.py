@@ -220,3 +220,60 @@ def test_upgrade_archives_history_diff_budget_and_flex_requeue_recovery(isolated
     capped = asyncio.run(upgrade_entries(lib, ["fireflies:ec1"], model_override="gemini-4-carbon", thinking_level="high"))
     assert capped["upgraded"] == 0
     assert capped["stopped_reason"] and "budget_cap_reached" in capped["stopped_reason"]
+
+
+def test_summarize_stale_transcripts_applies_policy_and_skips_excluded_categories(isolated_env):
+    from pipeline.summarize.transcript import summarize_stale_transcripts
+
+    pub_dir = Path(config.DISCORD_LOGS_DIR) / "hardware"
+    soc_dir = Path(config.DISCORD_LOGS_DIR) / "social-media"
+    ec_dir = Path(config.DISCORD_LOGS_DIR) / "leadership"
+    for d in (pub_dir, soc_dir, ec_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    pub_src = pub_dir / "2026-12.txt"
+    soc_src = soc_dir / "2026-12.txt"
+    ec_src = ec_dir / "2026-12.txt"
+    for p in (pub_src, soc_src, ec_src):
+        p.write_text("Substantive neuromorphic discussion.\n" * 300, encoding="utf-8")
+
+    lib = ContextLibrary()
+    with lib.batch():
+        lib.add_or_update(
+            "discord:hardware:2026-12", title="Hardware", date="2026-12-01",
+            source_type="discord_history", category_tag="hardware",
+            source_path=str(pub_src), audience_tier="public",
+        )
+        lib.add_or_update(
+            "discord:social-media:2026-12", title="Social", date="2026-12-01",
+            source_type="discord_history", category_tag="social-media",
+            source_path=str(soc_src), audience_tier="volunteer",
+        )
+        lib.add_or_update(
+            "discord:leadership:2026-12", title="Leadership", date="2026-12-01",
+            source_type="discord_history", category_tag="leadership",
+            source_path=str(ec_src), audience_tier="ec",
+        )
+
+    seen_reqs = []
+
+    async def fake_route(req):
+        seen_reqs.append((req.entry_id, req.model_override, req.thinking_level))
+        return LLMResponse(
+            content='{"markdown_summary": "Policy-routed summary"}',
+            model_used=f"gemini ({req.model_override}, thinking={req.thinking_level})",
+            model_id=req.model_override or "",
+            thinking_level=req.thinking_level,
+            input_tokens=100,
+            output_tokens=50,
+            estimated_cost_usd=0.001,
+        )
+
+    with patch("pipeline.summarize.transcript.route_with_retry", side_effect=fake_route):
+        count = asyncio.run(summarize_stale_transcripts(lib))
+
+    assert count == 2
+    by_id = {eid: (model, think) for eid, model, think in seen_reqs}
+    assert "discord:social-media:2026-12" not in by_id
+    assert by_id["discord:hardware:2026-12"] == ("gemini-4-hydrogen", "low")
+    assert by_id["discord:leadership:2026-12"] == ("gemini-4-neon", "medium")

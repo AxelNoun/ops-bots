@@ -393,6 +393,124 @@ def cmd_site_searches(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_snapshot_source(source: str, year: int | None = None) -> Path:
+    metrics_dir = Path(config.METRICS_STATE_DIR)
+    if source == "latest":
+        return metrics_dir / "latest_snapshot.json"
+    if source == "annual":
+        reports_dir = metrics_dir / "reports"
+        if year is not None:
+            return reports_dir / str(year) / f"annual_snapshot_{year}.json"
+        if reports_dir.is_dir():
+            candidates = sorted(reports_dir.glob("*/annual_snapshot_*.json"), reverse=True)
+            if candidates:
+                return candidates[0]
+        return reports_dir / str(datetime.now(timezone.utc).year) / f"annual_snapshot_{datetime.now(timezone.utc).year}.json"
+    return Path(source).expanduser()
+
+
+def _truncate_json_lists(obj: Any, limit: int) -> Any:
+    if limit <= 0:
+        return obj
+    if isinstance(obj, list):
+        trimmed = [_truncate_json_lists(item, limit) for item in obj[:limit]]
+        if len(obj) > limit:
+            trimmed.append({"_truncated": f"{len(obj) - limit} more item(s); pass --limit 0 for all"})
+        return trimmed
+    if isinstance(obj, dict):
+        return {k: _truncate_json_lists(v, limit) for k, v in obj.items()}
+    return obj
+
+
+def _summarize_snapshot_index(data: dict[str, Any]) -> dict[str, Any]:
+    index: dict[str, Any] = {}
+    for k, v in data.items():
+        if isinstance(v, dict):
+            sub_info: dict[str, str] = {}
+            for sk, sv in v.items():
+                if isinstance(sv, list):
+                    sub_info[sk] = f"list[{len(sv)}]"
+                elif isinstance(sv, dict):
+                    sub_info[sk] = f"dict[{len(sv)}]"
+                else:
+                    sub_info[sk] = repr(sv)[:60]
+            index[k] = sub_info
+        elif isinstance(v, list):
+            index[k] = f"list[{len(v)}]"
+        else:
+            index[k] = v
+    return index
+
+
+def cmd_query(args: argparse.Namespace) -> int:
+    src_path = _resolve_snapshot_source(args.source, args.year)
+    if not src_path.is_file():
+        raise GoogleMetricsError(f"Snapshot file not found: {src_path}")
+    data = json.loads(src_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise GoogleMetricsError(f"Snapshot root is not a JSON object: {src_path}")
+
+    if not args.section:
+        out = {
+            "source_path": str(src_path),
+            "generated_at": data.get("generated_at"),
+            "index": _summarize_snapshot_index(data),
+        }
+        print(json.dumps(out, indent=2))
+        return 0
+
+    cur: Any = data
+    for part in args.section.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        else:
+            avail = list(cur.keys()) if isinstance(cur, dict) else []
+            raise GoogleMetricsError(
+                f"Section path '{args.section}' not found at '{part}'. Available keys: {avail}"
+            )
+    payload = _truncate_json_lists(cur, args.limit)
+    print(json.dumps({"source_path": str(src_path), "section": args.section, "data": payload}, indent=2))
+    return 0
+
+
+def cmd_sections(args: argparse.Namespace) -> int:
+    session = build_authorized_session(write=False)
+    admin = GA4AdminClient(session)
+    prop_id, _ = _resolve_ga4_property(admin, args.property_id)
+    ga4 = GA4DataClient(session)
+    report = ga4.query_section_breakdown(prop_id, days=args.days, top_pages_limit=args.limit)
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    dr = report["date_range"]
+    lines = [
+        f"## ONM GA4 Section Breakdown ({dr['start_date']} to {dr['end_date']})",
+        "",
+        "| Section | Pages | Views | Engaged Sessions | Eng Hours |",
+        "| :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for s in report["sections"]:
+        lines.append(
+            f"| `{s['section']}` | {s['distinct_pages']} | {s['views']} | {s['engaged_sessions']} | {s['engagement_hours']} |"
+        )
+    if report["top_pages_by_reading_hours"]:
+        lines.extend(["", f"### Top Pages (top {len(report['top_pages_by_reading_hours'])})", "| Page | Section | Views | Eng Hours |", "| :--- | :--- | ---: | ---: |"])
+        for p in report["top_pages_by_reading_hours"]:
+            lines.append(f"| `{p['page_path']}` | `{p['section']}` | {p['views']} | {p['engagement_hours']} |")
+    print("\n".join(lines))
+    return 0
+
+
+def cmd_surfaces_and_videos(args: argparse.Namespace) -> int:
+    session = build_authorized_session(write=False)
+    admin = GA4AdminClient(session)
+    prop_id, _ = _resolve_ga4_property(admin, args.property_id)
+    ga4 = GA4DataClient(session)
+    report = ga4.query_surface_and_video_events(prop_id, days=args.days, limit=args.limit)
+    print(json.dumps(report, indent=2))
+    return 0
+
+
 def cmd_ga4_setup_workflows(args: argparse.Namespace) -> int:
     require_write = bool(args.apply)
     session = build_authorized_session(write=require_write)
@@ -446,6 +564,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_srch.add_argument("--limit", type=int, default=50)
     p_srch.add_argument("--property-id", default=None)
 
+    p_qry = sub.add_parser("query", help="Offline compact query over cached annual_snapshot or latest_snapshot JSON.")
+    p_qry.add_argument("--source", default="annual", help="'annual', 'latest', or an explicit JSON path.")
+    p_qry.add_argument("--year", type=int, default=None, help="Year for --source annual (defaults to latest available).")
+    p_qry.add_argument("--section", default=None, help="Dotted key path (e.g. ga4.sections, ga4.outbound_current, youtube). Omit for section index.")
+    p_qry.add_argument("--limit", type=int, default=20, help="Max items per list in returned slice (0 for unlimited).")
+
+    p_sec = sub.add_parser("sections", help="Live read-only GA4 pageview/engagement breakdown grouped by ONM website section.")
+    p_sec.add_argument("--days", type=int, default=28)
+    p_sec.add_argument("--limit", type=int, default=15, help="Max top pages to include.")
+    p_sec.add_argument("--property-id", default=None)
+    p_sec.add_argument("--json", action="store_true")
+
+    p_sv = sub.add_parser("surfaces-and-videos", help="Live read-only GA4 ecosystem_outbound_click surface/project and video_start counts.")
+    p_sv.add_argument("--days", type=int, default=28)
+    p_sv.add_argument("--limit", type=int, default=50)
+    p_sv.add_argument("--property-id", default=None)
+
     p_wf = sub.add_parser(
         "ga4-setup-workflows",
         help="Plan (dry-run default) or apply (--apply) standard ONM GA4 Event Creation Rules, Key Events & Custom Dimensions.",
@@ -470,6 +605,9 @@ def main(argv: list[str] | None = None) -> int:
         "funnel": cmd_funnel,
         "inspect-url": cmd_inspect_url,
         "site-searches": cmd_site_searches,
+        "query": cmd_query,
+        "sections": cmd_sections,
+        "surfaces-and-videos": cmd_surfaces_and_videos,
         "ga4-setup-workflows": cmd_ga4_setup_workflows,
     }
     try:

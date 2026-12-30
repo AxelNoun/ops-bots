@@ -1355,6 +1355,69 @@ class GA4DataClient:
             "zero_result_searches": zero_result_searches,
         }
 
+    def query_section_breakdown(
+        self,
+        property_id: str,
+        *,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        days: int = 28,
+        top_pages_limit: int = 25,
+    ) -> dict[str, Any]:
+        """Aggregate pageviews, engaged sessions, and engagement hours by canonical ONM section."""
+        if not start_date or not end_date:
+            start_date, end_date = _date_window(days, end_offset_days=1)
+        pages_raw = self.run_report(
+            property_id,
+            start_date=start_date,
+            end_date=end_date,
+            dimensions=["pagePath"],
+            metrics=["screenPageViews", "activeUsers", "engagedSessions", "userEngagementDuration"],
+            order_bys=[{"metric": {"metricName": "userEngagementDuration"}, "desc": True}],
+            limit=500,
+        )
+        sec_agg: dict[str, dict[str, Any]] = {}
+        top_pages: list[dict[str, Any]] = []
+        for r in pages_raw:
+            pp = str(r.get("pagePath") or "")
+            views = int(r.get("screenPageViews", 0) or 0)
+            users = int(r.get("activeUsers", 0) or 0)
+            eng_sess = int(r.get("engagedSessions", 0) or 0)
+            dur_s = float(r.get("userEngagementDuration", 0) or 0)
+            sec = classify_page_section(pp)
+            b = sec_agg.setdefault(sec, {"views": 0, "engaged_sessions": 0, "duration_s": 0.0, "pages": 0})
+            b["views"] += views
+            b["engaged_sessions"] += eng_sess
+            b["duration_s"] += dur_s
+            b["pages"] += 1
+            if len(top_pages) < top_pages_limit:
+                top_pages.append({
+                    "page_path": pp,
+                    "section": sec,
+                    "views": views,
+                    "active_users": users,
+                    "engaged_sessions": eng_sess,
+                    "engagement_hours": round(dur_s / 3600.0, 2),
+                    "avg_seconds_per_user": round(dur_s / max(1, users), 1),
+                })
+
+        sections = [
+            {
+                "section": sec,
+                "distinct_pages": b["pages"],
+                "views": b["views"],
+                "engaged_sessions": b["engaged_sessions"],
+                "engagement_hours": round(b["duration_s"] / 3600.0, 2),
+            }
+            for sec, b in sorted(sec_agg.items(), key=lambda kv: kv[1]["duration_s"], reverse=True)
+        ]
+        return {
+            "property_id": self._norm_property(property_id),
+            "date_range": {"start_date": start_date, "end_date": end_date, "days": days},
+            "sections": sections,
+            "top_pages_by_reading_hours": top_pages,
+        }
+
     def summarize_ga4_annual(
         self,
         property_id: str,
@@ -1578,50 +1641,14 @@ class GA4DataClient:
         ]
 
         # 7. Section rollups & Top 25 pages by reading hours
-        pages_raw = self.run_report(
+        sec_report = self.query_section_breakdown(
             property_id,
             start_date=start_date,
             end_date=end_date,
-            dimensions=["pagePath"],
-            metrics=["screenPageViews", "activeUsers", "engagedSessions", "userEngagementDuration"],
-            order_bys=[{"metric": {"metricName": "userEngagementDuration"}, "desc": True}],
-            limit=500,
+            top_pages_limit=25,
         )
-        sec_agg: dict[str, dict[str, Any]] = {}
-        top_pages: list[dict[str, Any]] = []
-        for r in pages_raw:
-            pp = str(r.get("pagePath") or "")
-            views = int(r.get("screenPageViews", 0) or 0)
-            users = int(r.get("activeUsers", 0) or 0)
-            eng_sess = int(r.get("engagedSessions", 0) or 0)
-            dur_s = float(r.get("userEngagementDuration", 0) or 0)
-            sec = classify_page_section(pp)
-            b = sec_agg.setdefault(sec, {"views": 0, "engaged_sessions": 0, "duration_s": 0.0, "pages": 0})
-            b["views"] += views
-            b["engaged_sessions"] += eng_sess
-            b["duration_s"] += dur_s
-            b["pages"] += 1
-            if len(top_pages) < 25:
-                top_pages.append({
-                    "page_path": pp,
-                    "section": sec,
-                    "views": views,
-                    "active_users": users,
-                    "engaged_sessions": eng_sess,
-                    "engagement_hours": round(dur_s / 3600.0, 2),
-                    "avg_seconds_per_user": round(dur_s / max(1, users), 1),
-                })
-
-        sections = [
-            {
-                "section": sec,
-                "distinct_pages": b["pages"],
-                "views": b["views"],
-                "engaged_sessions": b["engaged_sessions"],
-                "engagement_hours": round(b["duration_s"] / 3600.0, 2),
-            }
-            for sec, b in sorted(sec_agg.items(), key=lambda kv: kv[1]["duration_s"], reverse=True)
-        ]
+        sections = sec_report["sections"]
+        top_pages = sec_report["top_pages_by_reading_hours"]
 
         # 8. Categorized outbound clicks (raw `click` event!) YoY
         def _fetch_outbound_domains(s_d: str, e_d: str, engaged_sessions_total: int) -> dict[str, Any]:

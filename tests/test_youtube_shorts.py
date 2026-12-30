@@ -177,6 +177,44 @@ def test_youtube_format_dimensions_safe_zones_and_slides():
     assert "Be the first to vote" in empty_slides[0][1]
 
 
+def test_slides_hide_zero_votes_and_highlight_authors_in_bright_yellow():
+    theme = load_theme()
+    payload = {
+        "channel_name": "research-feed",
+        "discussion_channel_name": "research",
+        "discussion_duration_hours": 168,
+        "window": {"start_utc": "2026-12-01T21:30:00+00:00", "end_utc": "2026-12-08T21:30:00+00:00"},
+        "limit": 5,
+        "items": [
+            _make_item("2612.00010", 1, flames=3, msgs=1).model_dump(),
+            _make_item("2612.00011", 2, flames=0, msgs=0).model_dump(),
+        ],
+    }
+
+    for fmt_name in ("youtube", "linkedin", "bluesky"):
+        tpl = get_format(fmt_name)
+        slides = tpl.build_slides(payload, theme, discord_url="https://discord.gg/Xr5jzTQSpC")
+        intro_html = slides[0][1]
+        voted_entry_html = slides[1][1]
+        zero_entry_html = slides[2][1]
+
+        # Intro overview: shows vote badge only for non-zero item
+        assert 'class="votes"' in intro_html
+        assert "<span>3</span>" in intro_html
+        assert "<span>0</span>" not in intro_html
+        assert "votes zero" not in intro_html
+        assert "votes.zero" not in intro_html
+
+        # Entry slides: shows vote stat only when flame_count > 0
+        assert "3 votes" in voted_entry_html
+        assert "0 votes" not in zero_entry_html
+
+        # Bright yellow author names on both overview and individual slides
+        assert "color:#fde047" in intro_html
+        assert "color:#fde047" in voted_entry_html
+        assert "color:#fde047" in zero_entry_html
+
+
 def test_youtube_caption_title_limit_hashtags_and_dispatcher():
     base = _sample_export()
     nc_item = _make_item(

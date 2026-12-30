@@ -93,12 +93,36 @@ def _build_ec_threads_block() -> str | None:
     return "\n".join(lines) if lines else None
 
 
+def resolve_summary_profile(entry) -> dict[str, str] | None:
+    """Returns configured {model, thinking_level, service_tier} for an entry, or None if category is skipped."""
+    if getattr(entry, "excluded", False):
+        return None
+    skip_cats = set(getattr(config, "LLM_UPGRADE_SKIP_CATEGORIES", []) or [])
+    if getattr(entry, "category_tag", None) in skip_cats:
+        return None
+    policy = getattr(config, "LLM_UPGRADE_POLICY", None) or config.DEFAULT_LLM_UPGRADE_POLICY
+    for key in (getattr(entry, "source_type", None), getattr(entry, "category_tag", None), getattr(entry, "audience_tier", None)):
+        if key and key in policy:
+            raw = policy[key]
+            return {
+                "model": raw.get("model", "gemini-4-hydrogen"),
+                "thinking_level": raw.get("thinking_level", "medium"),
+                "service_tier": raw.get("service_tier", config.LLM_UPGRADE_DEFAULT_SERVICE_TIER),
+            }
+    return {
+        "model": "gemini-4-hydrogen",
+        "thinking_level": "medium",
+        "service_tier": config.LLM_UPGRADE_DEFAULT_SERVICE_TIER,
+    }
+
+
 def _select_summary_candidates(
     lib: ContextLibrary,
     max_tier: str | None = None,
     since: str | None = None,
     older_than_days: int | None = None,
     now: datetime | None = None,
+    include_skipped: bool = False,
 ) -> list:
     transcripts = (
         lib.query(source_type="meeting_transcript", since=since, max_tier=max_tier)
@@ -112,9 +136,12 @@ def _select_summary_candidates(
         ref = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
         cutoff_str = (ref - timedelta(days=older_than_days)).strftime("%Y-%m-%d")
 
+    skip_cats = set(getattr(config, "LLM_UPGRADE_SKIP_CATEGORIES", []) or [])
     selected = []
     for entry in transcripts:
         if entry.excluded or not entry.source_path:
+            continue
+        if not include_skipped and entry.category_tag in skip_cats:
             continue
         if cutoff_str is not None and entry.date >= cutoff_str:
             continue
@@ -150,9 +177,15 @@ def get_stale_summary_entries(
     older_than_days: int | None = None,
     now: datetime | None = None,
     fast_check: bool = False,
+    include_skipped: bool = False,
 ) -> list:
     candidates = _select_summary_candidates(
-        lib, max_tier=max_tier, since=since, older_than_days=older_than_days, now=now
+        lib,
+        max_tier=max_tier,
+        since=since,
+        older_than_days=older_than_days,
+        now=now,
+        include_skipped=(include_skipped or force),
     )
     if force:
         return candidates
@@ -168,6 +201,7 @@ def count_stale_summaries(
     force: bool = False,
     now: datetime | None = None,
     fast_check: bool = False,
+    include_skipped: bool = False,
 ) -> tuple[int, int]:
     """Returns (total_stale_entries, entries_requiring_llm_calls)."""
     stale = get_stale_summary_entries(
@@ -178,6 +212,7 @@ def count_stale_summaries(
         older_than_days=older_than_days,
         now=now,
         fast_check=fast_check,
+        include_skipped=include_skipped,
     )
     llm_needed = 0
     for entry in stale:
@@ -394,6 +429,8 @@ async def summarize_stale_transcripts(
     since: str | None = None,
     older_than_days: int | None = None,
     progress_cb: Callable[[int, int, str], Awaitable[None]] | None = None,
+    use_policy: bool = True,
+    include_skipped: bool = False,
 ) -> int:
     stale_entries = await asyncio.to_thread(
         get_stale_summary_entries,
@@ -402,6 +439,9 @@ async def summarize_stale_transcripts(
         max_tier,
         since,
         older_than_days,
+        None,
+        False,
+        include_skipped,
     )
     if not stale_entries:
         return 0
@@ -421,6 +461,10 @@ async def summarize_stale_transcripts(
         if not source_p.exists():
             continue
 
+        profile = resolve_summary_profile(entry) if use_policy else None
+        if use_policy and profile is None and not force:
+            continue
+
         if progress_cb:
             await progress_cb(idx, total_stale, entry.title)
 
@@ -431,6 +475,9 @@ async def summarize_stale_transcripts(
         _, meta = await summarize_single_entry(
             lib,
             entry,
+            model_override=profile["model"] if profile else None,
+            thinking_level=profile["thinking_level"] if profile else None,
+            service_tier=profile["service_tier"] if profile else "standard",
             usage_tag="transcript_summary",
             archive_previous=True,
             ec_guide_text=ec_guide_text,

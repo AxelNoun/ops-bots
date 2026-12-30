@@ -220,7 +220,10 @@ def test_linkedin_format_dark_landscape_no_hr_more_authors_and_nc_filter():
     for author in many_authors:
         assert author in slides[0][1]
         assert author in slides[1][1]
-    assert "#0e1621" in slides[0][1] and "#dce7f3" in slides[0][1]
+    assert "#0e1621" in slides[0][1] and "#fde047" in slides[0][1]
+    assert "#fde047" in slides[1][1] and "#fde047" in slides[2][1]
+    assert "<span>0</span>" not in slides[0][1]
+    assert "0 votes" not in slides[2][1]
     assert "font-size:30px" in slides[0][1]
     assert "gap:16px" in slides[0][1]
     assert 'class="bg-net"' in slides[0][1]

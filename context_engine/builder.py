@@ -62,7 +62,7 @@ def _build_system_directive_xml(max_tier: str, intent: str, shareable: bool) -> 
         "",
         "GOVERNANCE & POLICY INVARIANTS:",
         "- Charter terminology: Always use 'Core Leadership Team', 'Core Leadership Election', and 'Voting Members' (never legacy 'EC' / 'Executive Committee' or ambiguous bare 'members').",
-        "- Open-license policy (communications/docs/policies/open-definition.md): Permissive/reciprocal open licenses qualify (CC BY, CC BY-SA, CC0, MIT, Apache 2.0, BSD); exclude NC, ND, and default arXiv non-exclusive licenses from open feeds.",
+        "- Open-license policy (communications policies/open-definition.md, or docs/policies/open-definition.md): Permissive/reciprocal open licenses qualify (CC BY, CC BY-SA, CC0, MIT, Apache 2.0, BSD); exclude NC, ND, and default arXiv non-exclusive licenses from open feeds.",
         "- Sponsorship & neutrality: Sponsors have zero editorial control; external consortia cannot claim ONM endorsement or metrics without explicit written agreement.",
         "- Attribution: Never infer institutional ownership for individual-maintained software unless explicitly declared by the project.",
         "",
