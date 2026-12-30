@@ -3,8 +3,13 @@ import re
 SECRET_PATTERNS = [
     (r"ghp_[a-zA-Z0-9]{36}", "[REDACTED GITHUB PAT]"),
     (r"github_pat_[a-zA-Z0-9_]{82}", "[REDACTED GITHUB FINE-GRAINED PAT]"),
-    (r"[M|N|O][a-zA-Z0-9_-]{23,27}\.[a-zA-Z0-9_-]{6}\.[a-zA-Z0-9_-]{27,38}", "[REDACTED DISCORD TOKEN]"),
-    (r"(?i)(api[_-]?key|secret|token)[\s:=]+['\"]?[a-zA-Z0-9_\-]{20,}['\"]?", "[REDACTED GENERIC SECRET]")
+    (r"\bgh[osur]_[a-zA-Z0-9]{36}\b", "[REDACTED GITHUB TOKEN]"),
+    (r"\bAIza[0-9A-Za-z_\-]{35}\b", "[REDACTED GOOGLE API KEY]"),
+    (r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]+", "[REDACTED DISCORD WEBHOOK]"),
+    (r"\bxox[abprs]-[A-Za-z0-9\-]{10,}", "[REDACTED SLACK TOKEN]"),
+    (r"(?i)\bbearer\s+[A-Za-z0-9_\-\.=]{20,}", "Bearer [REDACTED]"),
+    (r"[MNO][a-zA-Z0-9_-]{23,27}\.[a-zA-Z0-9_-]{6}\.[a-zA-Z0-9_-]{27,38}", "[REDACTED DISCORD TOKEN]"),
+    (r"(?i)(api[_-]?key|secret|token|password|passwd)[\s:=]+['\"]?[a-zA-Z0-9_\-]{20,}['\"]?", "[REDACTED GENERIC SECRET]")
 ]
 
 EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
