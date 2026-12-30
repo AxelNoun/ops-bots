@@ -121,15 +121,24 @@ async def open_production_pr(draft: ContentDraft, base_branch: str = "main") -> 
         return msg
 
     except aiohttp.ClientResponseError as e:
+        # GitHub also answers 422 when there is nothing to merge or the head is invalid, so check that a PR exists.
+        existing_pr = None
         if e.status == 422:
             try:
                 existing_pr = await get_pr_by_branch(prod_owner, prod_repo, head_ref)
-                if existing_pr:
-                    await update_pr(prod_owner, prod_repo, existing_pr["number"], draft.pr_title, rich_pr_body)
-                    return f"✅ **Pull Request Updated!**\nAn open PR already exists for this branch. Its body has been updated."
+            except Exception as lookup_err:
+                logger.warning(f"Could not check for an existing PR: {lookup_err}")
+        if existing_pr:
+            try:
+                await update_pr(prod_owner, prod_repo, existing_pr["number"], draft.pr_title, rich_pr_body)
+                return f"✅ **Pull Request Updated!**\nAn open PR already exists for this branch. Its body has been updated."
             except Exception as update_err:
                 logger.warning(f"Failed to patch existing PR body: {update_err}")
 
             return f"✅ **Branch Updated!**\nAn open PR already exists for this branch. The staging branch was successfully force-pushed with your new changes."
 
-        return f"❌ **Failed to open PR:** GitHub API rejected the cross-repo PR (Status {e.status}). You can view the branch here: https://github.com/{staging_owner}/{staging_repo}/tree/{draft.branch_name}"
+        # Raise instead of returning a message: callers delete the cached draft when this function returns.
+        raise RuntimeError(
+            f"GitHub API rejected the cross-repo PR (Status {e.status}). The draft was kept. "
+            f"You can view the branch here: https://github.com/{staging_owner}/{staging_repo}/tree/{draft.branch_name}"
+        ) from e
