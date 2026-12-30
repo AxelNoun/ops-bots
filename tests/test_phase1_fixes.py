@@ -299,3 +299,75 @@ def test_pr_generate_rejects_image_path_traversal_and_isolates_worktree(isolated
     expected_worktree = Path(config.CACHE_DIR) / "pr_worktrees" / "open-neuromorphic_open-neuromorphic.github.io"
     assert expected_worktree in captured_cwds
     assert not (Path(config.GITHUB_DATA_DIR) / "repos" / "open-neuromorphic_open-neuromorphic.github.io").exists()
+
+
+def _library_with_two_entries(isolated_env):
+    lib = ContextLibrary()
+    for eid in ("ec:1", "ec:2"):
+        lib.add_or_update(eid, title=eid, date="2026-12-01", source_type="ec_transcript", category_tag="ec-meeting")
+    return lib, isolated_env / "library.json"
+
+
+def test_unreadable_library_json_is_never_overwritten(isolated_env):
+    lib, path = _library_with_two_entries(isolated_env)
+    good = path.read_text(encoding="utf-8")
+    broken = good.rstrip()[:-1] + ",}"
+    path.write_text(broken, encoding="utf-8")
+    ContextLibrary._instance = None
+    lib = ContextLibrary()
+
+    with pytest.raises(RuntimeError, match="Refusing to overwrite"):
+        lib.add_or_update("ec:3", title="3")
+    with pytest.raises(RuntimeError, match="Refusing to overwrite"):
+        with lib.batch():
+            lib.add_or_update("ec:3", title="3")
+    assert path.read_text(encoding="utf-8") == broken
+
+    # Repairing the file is enough, no restart needed.
+    path.write_text(good, encoding="utf-8")
+    lib.add_or_update("ec:3", title="3")
+    assert set(json.loads(path.read_text(encoding="utf-8"))) == {"ec:1", "ec:2", "ec:3"}
+
+
+def test_malformed_library_entry_is_kept_on_disk(isolated_env):
+    lib, path = _library_with_two_entries(isolated_env)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["ec:1"]["title"] = None
+    path.write_text(json.dumps(data), encoding="utf-8")
+    ContextLibrary._instance = None
+    lib = ContextLibrary()
+
+    lib.add_or_update("ec:3", title="3")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["ec:1"] == data["ec:1"]
+    assert set(saved) == {"ec:1", "ec:2", "ec:3"}
+    assert lib.get("ec:1") is None
+
+
+def test_batch_on_unreadable_library_fails_before_running_the_body(isolated_env):
+    (isolated_env / "library.json").write_text("{broken", encoding="utf-8")
+    lib = ContextLibrary()
+    ran = []
+    with pytest.raises(RuntimeError, match="Refusing to overwrite"):
+        with lib.batch():
+            ran.append(True)
+    assert ran == []
+
+
+def test_sync_does_not_recreate_malformed_excluded_entry(isolated_env):
+    ec_dir = isolated_env / "sources" / "ec_meetings"
+    ec_dir.mkdir(parents=True)
+    (ec_dir / "2026-12-01.txt").write_text("notes", encoding="utf-8")
+    raw = {
+        "id": "ec:2026-12-01", "title": None, "date": "2026-12-01", "source_type": "ec_transcript",
+        "category_tag": "ec-meeting", "excluded": True, "exclusion_reason": "confidential", "summary_path": "s.md",
+    }
+    path = isolated_env / "library.json"
+    path.write_text(json.dumps({"ec:2026-12-01": raw}), encoding="utf-8")
+
+    lib = ContextLibrary()
+    sync_all_sources()
+    lib.add_or_update("ec:other", title="other")
+
+    assert json.loads(path.read_text(encoding="utf-8"))["ec:2026-12-01"] == raw
+    assert [e.id for e in lib.query()] == ["ec:other"]
